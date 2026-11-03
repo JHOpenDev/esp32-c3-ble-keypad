@@ -1,0 +1,106 @@
+# ESP32-C3 四键蓝牙小键盘（C3-Keypad）
+
+用一块 ESP32-C3 小开发板 + 4 个实体按键，做成 macOS 的蓝牙（BLE HID）键盘：
+**回车、退格（长按连删）、复制 ⌘C、粘贴 ⌘V**。配对一次，断电自动回连。
+
+> 本仓库由实际装机调试沉淀而来，包含两个让"连接成功但按键没反应"这类问题
+> 一击致命的坑及其修复，详见下文[关键修复](#关键修复为什么连接成功却打不了字)。
+
+## 功能与接线
+
+按键一脚接 GPIO、另一脚接 GND 即可，固件使用内部上拉，**无需任何电阻**：
+
+| 按键 | GPIO | 功能 | 备注 |
+|------|------|------|------|
+| 键1 | GPIO4 | 回车 Enter | 单击一次回车 |
+| 键2 | GPIO5 | 退格 Backspace | 单击删一字；**长按 350ms 后连删**（60ms/次） |
+| 键3 | GPIO6 | 复制 ⌘C | |
+| 键4 | GPIO7 | 粘贴 ⌘V | |
+| — | GPIO8 | 板载 LED | 低电平亮：**常亮 = 蓝牙已连接**，每次发送闪一下 |
+
+去抖 25ms；未连接蓝牙时按键被忽略。
+
+## 为什么是蓝牙而不是 USB？
+
+ESP32-C3 的原生 USB 是**固定功能**的 USB 串口/JTAG 控制器，**没有可编程 USB OTG**，
+无法模拟 USB HID 键盘（`USBHIDKeyboard` 被 `SOC_USB_OTG_SUPPORTED` 编译排除，
+只有 ESP32-S2/S3 支持）。所以 C3 做键盘的唯一路径是 **BLE**。
+
+## 关键修复：为什么"连接成功却打不了字"？
+
+在 ESP32-C3/S3 上做 BLE HID，大概率会踩中这个坑：
+
+- Mac 蓝牙设置显示**已连接**、板子 LED 常亮
+- 固件日志显示每个按键都在正常发送
+- 但 Mac 上**什么都没发生**
+- 串口日志反复出现 `E (xxx) BT_BTM: BTM_GetSecurityFlags false`
+
+根因：C3/S3 的 Bluedroid 蓝牙栈存在 SMP 配对 bug
+（[espressif/arduino-esp32#7364](https://github.com/espressif/arduino-esp32/issues/7364)），
+任何要求 **SC（Secure Connections）** 的配对模式都会握手失败，链路永远不加密，
+macOS 按规范静默丢弃未加密的 HID 报文。
+
+修复：把配对模式改为**纯绑定**（Just Works，不要求 SC/MITM）。
+本仓库 `lib/ESP32-BLE-Keyboard/` 已打好补丁（详见 [lib 的补丁说明](lib/ESP32-BLE-Keyboard/PATCHES.md)）：
+
+```c
+pSecurity->setAuthenticationMode(ESP_LE_AUTH_BOND);
+```
+
+该修法在 Android / iOS / Windows / macOS 上均验证通过
+（[T-vK/ESP32-BLE-Keyboard#169](https://github.com/T-vK/ESP32-BLE-Keyboard/issues/169)）。
+
+## 编译与烧录
+
+### arduino-cli（推荐，本仓库即按此验证）
+
+```bash
+~/bin/arduino-cli compile \
+  --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc \
+  --library ./lib/ESP32-BLE-Keyboard \
+  --upload -p /dev/cu.usbmodemXXXX \
+  ./firmware/hid-keypad
+```
+
+要点：
+
+- `CDCOnBoot=cdc` **必须带**：否则 `Serial` 输出走 GPIO20/21 硬件串口，USB 口完全静默
+- `upload` 子命令不认 `--library`，请用 `compile --upload` 合并执行
+- **正常重刷不要 `erase_flash`**：配对密钥（bond）存在 NVS 里，重刷后自动回连；
+  只有配对彻底坏掉才擦全片（擦完需在 Mac 上"忽略此设备"后重新配对）
+
+### Arduino IDE
+
+1. 把 `lib/ESP32-BLE-Keyboard/` 整个目录拷到 `文档/Arduino/libraries/`
+2. 开发板选 **ESP32C3 Dev Module**，`USB CDC On Boot` 选 **Enabled**
+3. 打开 `firmware/hid-keypad/hid-keypad.ino`，上传
+
+## 排障
+
+| 症状 | 处理 |
+|------|------|
+| 蓝牙已连接但按键没反应 | 串口日志看有无 `BTM_GetSecurityFlags false` → 有 = SC 配对 bug，确认补丁在位后**删除配对重配**（三清：`erase_flash` → 重刷 → Mac 忽略设备 → 重连） |
+| 串口完全没输出 | 忘了 `CDCOnBoot=cdc` |
+| 按键 LED 不闪、串口无触发日志 | 接线问题；用杜邦线把 GPIO 短接 GND 模拟按键验证 |
+| 复位后找不到串口 | C3 复位会重枚举 USB，设备号可能 +1，重新 `ls /dev/cu.usbmodem*` |
+| Mac 睡眠唤醒后几秒没反应 | BLE 重连延迟，属正常；按一下按键即可唤醒链路 |
+
+## 目录结构
+
+```
+├── firmware/hid-keypad/hid-keypad.ino   # 固件源码（含接线注释）
+├── lib/ESP32-BLE-Keyboard/              # T-vK BLE 键盘库 + C3/核心3.x 兼容补丁
+│   ├── BleKeyboard.cpp / .h
+│   └── PATCHES.md                       # 相对上游的改动说明
+└── LICENSE
+```
+
+## 致谢
+
+- [T-vK/ESP32-BLE-Keyboard](https://github.com/T-vK/ESP32-BLE-Keyboard)（MIT）—— 本仓库 `lib/` 基于它打补丁
+- [espressif/arduino-esp32#7364](https://github.com/espressif/arduino-esp32/issues/7364) —— C3/S3 配对 bug 的完整讨论
+- [T-vK/ESP32-BLE-Keyboard#169](https://github.com/T-vK/ESP32-BLE-Keyboard/issues/169) —— `ESP_LE_AUTH_BOND` 修法出处
+
+## License
+
+[MIT](LICENSE)
