@@ -1,7 +1,8 @@
-# ESP32-C3 四键蓝牙小键盘（C3-Keypad）
+# ESP32-C3 蓝牙小键盘（C3-Keypad）
 
-用一块 ESP32-C3 小开发板 + 4 个实体按键，做成 macOS 的蓝牙（BLE HID）键盘：
-**回车、退格（长按连删）、复制 ⌘C、粘贴 ⌘V**。配对一次，断电自动回连。
+用一块 ESP32-C3 小开发板 + 实体按键，做成 macOS 的蓝牙（BLE HID）键盘：
+**回车、退格（长按连删）、复制 ⌘C、粘贴 ⌘V**，外加一个**一键切换显示器输入源**的切屏键。
+配对一次，断电自动回连。
 
 > 本仓库由实际装机调试沉淀而来，包含两个让"连接成功但按键没反应"这类问题
 > 一击致命的坑及其修复，详见下文[关键修复](#关键修复为什么连接成功却打不了字)。
@@ -16,9 +17,35 @@
 | 键2 | GPIO5 | 退格 Backspace | 单击删一字；**长按 350ms 后连删**（60ms/次） |
 | 键3 | GPIO6 | 复制 ⌘C | |
 | 键4 | GPIO7 | 粘贴 ⌘V | |
+| 键5 | GPIO10 | 切屏 F13 | 发送 F13 键码，由 Mac 端 Hammerspoon 接力切换显示器输入源，见[第 5 键](#第-5-键一键切换显示器输入源) |
 | — | GPIO8 | 板载 LED | 低电平亮：**常亮 = 蓝牙已连接**，每次发送闪一下 |
 
 去抖 25ms；未连接蓝牙时按键被忽略。
+
+## 第 5 键：一键切换显示器输入源
+
+GPIO10 按键不直接控制显示器，而是给 Mac 发一个 **F13** 键码（普通键盘上不存在的键，
+不会被系统或应用占用），由 Mac 端两层软件接力完成切换：
+
+```
+按键 → BLE 发 F13 → Hammerspoon 捕获 → switch-display.sh → m1ddc 切显示器输入源
+```
+
+- 切换脚本 [`mac/switch-display.sh`](mac/switch-display.sh)：先读显示器当前输入源
+  （USB-C=21 / HDMI=17，`m1ddc get input` 实测值），再取反写回。实测显示器无论停在
+  哪个输入源，USB-C 那条 DDC 链路都能读能写，所以**一块板子即可双向切换**。
+  读输入源带了重试：刚切换完的一两秒内 DDC 偶尔报 `no valid reply`。
+- Hammerspoon 绑定（`~/.hammerspoon/init.lua`），触发后屏幕角落弹提示：
+
+  ```lua
+  hs.hotkey.bind({}, "f13", function()
+    local out = hs.execute("/Users/JH/bin/switch-display.sh 2>&1")
+    hs.alert.show((out:gsub("[\r\n]+$", "")), 1.5)
+  end)
+  ```
+
+> 排障实录：杜邦线虚接时 F13 会成串发出，表现为屏幕反复横跳到另一台电脑——
+> 现象极像"中病毒"，先查按键线。
 
 ## 为什么是蓝牙而不是 USB？
 
@@ -92,6 +119,7 @@ pSecurity->setAuthenticationMode(ESP_LE_AUTH_BOND);
 ├── lib/ESP32-BLE-Keyboard/              # T-vK BLE 键盘库 + C3/核心3.x 兼容补丁
 │   ├── BleKeyboard.cpp / .h
 │   └── PATCHES.md                       # 相对上游的改动说明
+├── mac/switch-display.sh                # 第 5 键的 Mac 端切换脚本（m1ddc）
 └── LICENSE
 ```
 

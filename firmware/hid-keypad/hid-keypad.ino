@@ -6,6 +6,7 @@
  *   GPIO5  退格 Backspace      （单击删一个字符，长按连续删除）
  *   GPIO6  复制 Cmd+C
  *   GPIO7  粘贴 Cmd+V
+ *   GPIO10 切屏 F13            （Mac 端 Hammerspoon 捕获后执行 m1ddc 切换显示器输入源）
  *
  * 蓝牙名称：C3-Keypad，Mac 配对一次，断电后自动回连
  * 板载 LED（GPIO8，低电平亮）：常亮=已连接，每次发送闪一下
@@ -27,7 +28,7 @@ BleKeyboard Keyboard("C3-Keypad", "Espressif", 100);
 
 const int LED_PIN = 8;  // 板载 LED，低电平点亮
 
-enum Func : uint8_t { FN_ENTER, FN_BACKSPACE, FN_COPY, FN_PASTE };
+enum Func : uint8_t { FN_ENTER, FN_BACKSPACE, FN_COPY, FN_PASTE, FN_SWITCH };
 
 struct Btn {
   uint8_t pin;
@@ -44,6 +45,7 @@ static Btn btns[] = {
     {5, FN_BACKSPACE, false, true, 0, 0, 0},
     {6, FN_COPY, false, true, 0, 0, 0},
     {7, FN_PASTE, false, true, 0, 0, 0},
+    {10, FN_SWITCH, false, true, 0, 0, 0},
 };
 
 const uint32_t DEBOUNCE_MS     = 25;  // 去抖
@@ -75,6 +77,11 @@ void sendFunc(Func f) {
       delay(30);
       Keyboard.releaseAll();
       break;
+    case FN_SWITCH:  // F13：Mac 端捕获后切显示器输入源
+      Keyboard.press(KEY_F13);
+      delay(15);
+      Keyboard.releaseAll();
+      break;
   }
   // 发送确认：LED 闪一下
   digitalWrite(LED_PIN, HIGH);
@@ -88,7 +95,7 @@ void setup() {
   digitalWrite(LED_PIN, HIGH);  // 未连接时常灭（低电平亮）
   for (auto &b : btns) pinMode(b.pin, INPUT_PULLUP);
   Keyboard.begin();
-  Serial.println("BLE keypad ready: GPIO4=Enter GPIO5=Backspace(长按连删) GPIO6=Cmd+C GPIO7=Cmd+V");
+  Serial.println("BLE keypad ready: GPIO4=Enter GPIO5=Backspace(长按连删) GPIO6=Cmd+C GPIO7=Cmd+V GPIO10=F13切屏");
 }
 
 void loop() {
