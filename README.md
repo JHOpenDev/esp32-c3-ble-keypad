@@ -15,10 +15,10 @@
 |------|------|------|------|
 | 键1 | GPIO4 | 回车 Enter | 单击一次回车 |
 | 键2 | GPIO5 | 退格 Backspace | 单击删一字；**长按 350ms 后连删**（60ms/次） |
-| 键3 | GPIO6 | 复制 ⌘C | **长按 = Ctrl+A**（同 GPIO20） |
+| 键3 | GPIO6 | 复制 ⌘C | **长按 = Ctrl+A**（截屏，350ms） |
 | 键4 | GPIO7 | 粘贴 ⌘V | |
 | 键5 | GPIO3 | 空格 Space | |
-| 键6 | GPIO20 | Ctrl+A | 用户的截屏快捷键。注意：Mac 上全选是 ⌘A，Ctrl+A 不是 |
+| 键6 | GPIO20 | 短按 = **ESC** / 长按 3s = **Ctrl+A**（截屏） | 按住亮琥珀，满 3s 变品红表示截屏已发；短按发 ESC。注意：Mac 上全选是 ⌘A，Ctrl+A 不是 |
 | 键7 | GPIO10 | 切屏 F13 | 发送 F13 键码，由 Mac 端 Hammerspoon 接力切换显示器输入源，见[第 5 键](#第-5-键一键切换显示器输入源) |
 | — | GPIO0 | WS2812 状态灯 | 灯效逻辑见[WS2812 状态灯](#ws2812-状态灯) |
 | — | GPIO1 | （预留） | 以后接电池电压检测分压（ADC1） |
@@ -35,10 +35,20 @@ GPIO10 按键不直接控制显示器，而是给 Mac 发一个 **F13** 键码�
 按键 → BLE 发 F13 → Hammerspoon 捕获 → switch-display.sh → m1ddc 切显示器输入源
 ```
 
-- 切换脚本 [`mac/switch-display.sh`](mac/switch-display.sh)：先读显示器当前输入源
-  （USB-C=21 / HDMI=17，`m1ddc get input` 实测值），再取反写回。实测显示器无论停在
-  哪个输入源，USB-C 那条 DDC 链路都能读能写，所以**一块板子即可双向切换**。
-  读输入源带了重试：刚切换完的一两秒内 DDC 偶尔报 `no valid reply`。
+- 切换脚本 [`mac/switch-display.sh`](mac/switch-display.sh)：读显示器当前输入源
+  （USB-C=21 / HDMI=17），取反写回。三道保险：
+  ① 读取/写入失败自动重试；
+  ② 失败后用**序列号直连 DDC**（`SER=ASWR79A000180`）兜底——显示器切到 HDMI 后
+  USB-C 的 DP 链路可能掉线，macOS 显示列表里暂时没有它，默认路径会报
+  `Could not find a suitable external display`；
+  ③ 每次按键先跑 `caffeinate -s -t 90`，盖住切换瞬间合盖 Mac 因"失去显示器"
+  立即休眠的窗口。
+- **失败兜底 = ESC**：脚本切换失败以退出码 1 结束，Hammerspoon 检测后向本机
+  最前面的窗口注入 ESC。板子插哪台电脑都生效（不依赖 USB 串口）。
+- **睡眠策略**（`mac/init.lua`）：外接显示器在 → 允许这台 Mac 睡眠；显示器
+  不在（切到另一台）→ 挂 `PreventSystemSleep` 断言禁止睡眠——合盖 Mac 在
+  失屏时睡着正是"切不回来"的元凶。更彻底的做法是
+  `sudo pmset -a disablesleep 1`（Apple Silicon 可禁用含合盖在内的一切睡眠）。
 - Hammerspoon 绑定（`~/.hammerspoon/init.lua`），触发后屏幕角落弹提示：
 
   ```lua
@@ -160,7 +170,8 @@ pSecurity->setAuthenticationMode(ESP_LE_AUTH_BOND);
 ├── lib/ESP32-BLE-Keyboard/              # T-vK BLE 键盘库 + C3/核心3.x 兼容补丁
 │   ├── BleKeyboard.cpp / .h
 │   └── PATCHES.md                       # 相对上游的改动说明
-├── mac/switch-display.sh                # 第 5 键的 Mac 端切换脚本（m1ddc）
+├── mac/switch-display.sh                # 第 5 键的 Mac 端切换脚本（m1ddc + 序列号兜底）
+├── mac/init.lua                         # Hammerspoon 配置（热键/ESC 兜底/睡眠策略）
 └── LICENSE
 ```
 

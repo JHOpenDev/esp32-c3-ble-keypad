@@ -10,6 +10,10 @@ SER=ASWR79A000180   # U27U2P 的 EDID 序列号（m1ddc display list all 可查�
 LOG="$HOME/.switch-display.log"
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
+# 切换窗口保护：显示器切走后这台 Mac（合盖）会因"失去显示器"立刻休眠，
+# 导致切不回来。-s = 阻止系统睡眠（仅交流电下有效，本机常插电），90 秒后照旧。
+caffeinate -s -t 90 >/dev/null 2>&1 &
+
 # 把当前屏幕状态回传给 C3-Keypad 的 WS2812 灯：'M'=主屏(青) 'S'=副屏(紫)
 notify_board() {
   local port
@@ -44,15 +48,26 @@ write_input() {
 
 cur=$(read_cur)
 if [ -z "$cur" ]; then
-  echo "读取输入源失败"
+  echo "无法读取输入源"
   log "trigger: read failed"
-  exit 0
+  exit 1   # 失败退出码 → Hammerspoon 注入 ESC（不依赖板子插在哪）
 fi
 
 case "$cur" in
-  21) write_input 17 && { echo "已切到 HDMI（另一台）"; notify_board 'S'; }
-      log "trigger: 21 -> 17" ;;
-  17) write_input 21 && { echo "已切到 USB-C（这台 M1）"; notify_board 'M'; }
-      log "trigger: 17 -> 21" ;;
-  *)  echo "未知输入源 ($cur)"; log "trigger: unknown cur=$cur" ;;
+  21) if write_input 17; then
+        echo "已切到 HDMI（另一台）"; notify_board 'S'; log "trigger: 21 -> 17"
+        exit 0
+      else
+        echo "切换失败"; log "trigger: 21 -> 17 WRITE FAILED"
+        exit 1
+      fi ;;
+  17) if write_input 21; then
+        echo "已切到 USB-C（这台 M1）"; notify_board 'M'; log "trigger: 17 -> 21"
+        exit 0
+      else
+        echo "切换失败"; log "trigger: 17 -> 21 WRITE FAILED"
+        exit 1
+      fi ;;
+  *)  echo "未知输入源 ($cur)"; log "trigger: unknown cur=$cur"
+      exit 1 ;;
 esac
