@@ -38,7 +38,7 @@ GPIO10 按键不直接控制显示器，而是给 Mac 发一个 **F13** 键码�
 - 切换脚本 [`mac/switch-display.sh`](mac/switch-display.sh)：读显示器当前输入源
   （USB-C=21 / HDMI=17），取反写回。三道保险：
   ① 读取/写入失败自动重试；
-  ② 失败后用**序列号直连 DDC**（`SER=ASWR79A000180`）兜底——显示器切到 HDMI 后
+  ② 失败后用**序列号直连 DDC** 兜底（序列号由脚本启动时自动读取，多台显示器时可手动指定）——显示器切到 HDMI 后
   USB-C 的 DP 链路可能掉线，macOS 显示列表里暂时没有它，默认路径会报
   `Could not find a suitable external display`；
   ③ 每次按键先跑 `caffeinate -s -t 90`，盖住切换瞬间合盖 Mac 因"失去显示器"
@@ -53,7 +53,7 @@ GPIO10 按键不直接控制显示器，而是给 Mac 发一个 **F13** 键码�
 
   ```lua
   hs.hotkey.bind({}, "f13", function()
-    local out = hs.execute("/Users/JH/bin/switch-display.sh 2>&1")
+    local out = hs.execute(os.getenv("HOME") .. "/bin/switch-display.sh 2>&1")
     hs.alert.show((out:gsub("[\r\n]+$", "")), 1.5)
   end)
   ```
@@ -160,7 +160,7 @@ pSecurity->setAuthenticationMode(ESP_LE_AUTH_BOND);
 | 串口完全没输出 | 忘了 `CDCOnBoot=cdc` |
 | 按键 LED 不闪、串口无触发日志 | 接线问题；用杜邦线把 GPIO 短接 GND 模拟按键验证 |
 | 复位后找不到串口 | C3 复位会重枚举 USB，设备号可能 +1，重新 `ls /dev/cu.usbmodem*` |
-| 从 HDMI 切不回 USB-C | 显示器切走后 USB-C 的 DP 链路会掉线，macOS 暂时找不到显示器，m1ddc 报 "Could not find a suitable external display"；脚本已内置"默认路径失败 → 序列号直连"兜底（`SER=ASWR79A000180`），换显示器记得改 `mac/switch-display.sh` |
+| 从 HDMI 切不回 USB-C | 显示器切走后 USB-C 的 DP 链路会掉线，macOS 暂时找不到显示器，m1ddc 报 "Could not find a suitable external display"；脚本已内置"默认路径失败 → 序列号直连"兜底（序列号自动获取，无需手改；多台显示器时在 `mac/switch-display.sh` 里指定 `SER`） |
 | Mac 睡眠唤醒后几秒没反应 | BLE 重连延迟，属正常；按一下按键即可唤醒链路 |
 
 ## 目录结构

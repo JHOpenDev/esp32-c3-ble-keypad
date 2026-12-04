@@ -6,7 +6,9 @@
 # 会暂时没有这台显示器，默认路径的 m1ddc 会报 "Could not find a suitable
 # external display"。此时改用序列号直连 DDC 服务兜底。
 M1DDC=/opt/homebrew/bin/m1ddc
-SER=ASWR79A000180   # U27U2P 的 EDID 序列号（m1ddc display list all 可查）
+# 显示器 EDID 序列号自动获取（取 display list all 里第一台显示器）；
+# 有多台外接显示器时，可改成固定值：SER=你的显示器序列号
+SER=$($M1DDC display list all 2>/dev/null | sed -n 's/.*(\([A-Za-z0-9]*\)).*/\1/p' | head -1)
 LOG="$HOME/.switch-display.log"
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 

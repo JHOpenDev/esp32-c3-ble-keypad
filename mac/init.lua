@@ -4,7 +4,7 @@ require("hs.ipc")  -- 允许 /opt/homebrew/bin/hs 命令行通信
 
 hs.hotkey.bind({}, "f13", function()
   print(os.date("%H:%M:%S") .. " F13 触发")
-  local out, ok = hs.execute("/Users/JH/bin/switch-display.sh 2>&1")
+  local out, ok = hs.execute(os.getenv("HOME") .. "/bin/switch-display.sh 2>&1")
   out = (out:gsub("[\r\n]+$", ""))
   if not ok then
     hs.eventtap.keyStroke({}, "escape")  -- 需要辅助功能授权
