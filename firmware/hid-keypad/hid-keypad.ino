@@ -7,7 +7,8 @@
  *   GPIO6  复制 Cmd+C
  *   GPIO7  粘贴 Cmd+V
  *   GPIO3  空格 Space
- *   GPIO20 短按=ESC 长按3s=Ctrl+A（用户自定义截屏快捷键；按住亮琥珀，3s 变品红）
+ *   GPIO20 Ctrl+A（截屏，按一下即发，品红）
+ *   GPIO1  ESC（琥珀；此脚原预留电池检测，现已改作按键，电池方案落地时另议）
  *   GPIO10 切屏 F13            （Mac 端 Hammerspoon 捕获后执行 m1ddc 切换显示器输入源）
  *   （GPIO1 留给以后的电池电压检测 ADC；GPIO2/9 是 strapping 脚不要接键）
  *   GPIO0  WS2812 灯 DIN       （VCC→5V/3V3，GND→GND，一颗灯电流很小）
@@ -47,7 +48,7 @@
 
 // Arduino 预处理器会把自动生成的函数原型插到文件头部，
 // 枚举必须放在所有函数之前，否则 sendFunc(Func) 找不到类型
-enum Func : uint8_t { FN_ENTER, FN_BACKSPACE, FN_COPY, FN_PASTE, FN_SPACE, FN_SELECT_ALL, FN_KEY20, FN_SWITCH };
+enum Func : uint8_t { FN_ENTER, FN_BACKSPACE, FN_COPY, FN_PASTE, FN_SPACE, FN_SELECT_ALL, FN_ESC, FN_SWITCH };
 
 BleKeyboard Keyboard("C3-Keypad", "Espressif", 100);
 
@@ -161,7 +162,8 @@ static Btn btns[] = {
     {6, FN_COPY, false, true, 0, 0, 0, false},
     {7, FN_PASTE, false, true, 0, 0, 0, false},
     {3, FN_SPACE, false, true, 0, 0, 0, false},
-    {20, FN_KEY20, false, true, 0, 0, 0, false},
+    {20, FN_SELECT_ALL, false, true, 0, 0, 0, false},
+    {1, FN_ESC, false, true, 0, 0, 0, false},
     {10, FN_SWITCH, false, true, 0, 0, 0, false},
 };
 
@@ -169,7 +171,6 @@ const uint32_t DEBOUNCE_MS     = 25;  // 去抖
 const uint32_t REPEAT_DELAY_MS = 350; // 退格长按：首次连发延迟
 const uint32_t REPEAT_RATE_MS  = 60;  // 退格连发间隔
 const uint32_t LP_SELECT_MS    = 350;  // 复制键长按：触发 Ctrl+A
-const uint32_t LP_SCREENSHOT_MS = 3000; // GPIO20 长按：触发 Ctrl+A 截屏（短按则发 ESC）
 
 void sendFunc(Func f) {
   if (!Keyboard.isConnected()) return;  // 未连接时忽略
@@ -200,15 +201,18 @@ void sendFunc(Func f) {
       Keyboard.releaseAll();
       rgbStartSolid(0xFFFF00);  // 黄
       break;
-    case FN_SELECT_ALL:  // 复制键长按触发：Ctrl+A（用户自定义=截屏）
+    case FN_SELECT_ALL:  // GPIO20 独立键，或复制键长按触发：Ctrl+A（用户自定义=截屏）
       Keyboard.press(KEY_LEFT_CTRL);
       Keyboard.press('a');
       delay(30);
       Keyboard.releaseAll();
       rgbStartSolid(0xFF00FF);  // 品红
       break;
-    case FN_KEY20:  // GPIO20 按下只亮琥珀；短按发 ESC / 长按 3s 发 Ctrl+A，见 loop()
-      rgbStartSolid(0xFFA500);
+    case FN_ESC:  // GPIO1 独立 ESC 键
+      Keyboard.press(KEY_ESC);
+      delay(15);
+      Keyboard.releaseAll();
+      rgbStartSolid(0xFFA500);  // 琥珀
       break;
     case FN_SPACE:
       Keyboard.press(' ');
@@ -237,7 +241,7 @@ void setup() {
   rgb.begin();
   rgbOff();  // 清掉上电瞬间数据线悬空可能产生的杂色
   Keyboard.begin();
-  Serial.println("BLE keypad ready: GPIO4=Enter GPIO5=Backspace GPIO6=Cmd+C(长按Ctrl+A) GPIO7=Cmd+V GPIO3=Space GPIO20=Ctrl+A GPIO10=F13切屏 GPIO0=WS2812");
+  Serial.println("BLE keypad ready: GPIO4=Enter GPIO5=Backspace GPIO6=Cmd+C(长按Ctrl+A) GPIO7=Cmd+V GPIO3=Space GPIO20=Ctrl+A GPIO1=ESC GPIO10=F13切屏 GPIO0=WS2812");
 }
 
 void loop() {
@@ -285,11 +289,6 @@ void loop() {
         b.lpFired = false;
         sendFunc(b.fn);
       } else if (rgbMode == RGB_SOLID) {
-        if (b.pin == 20 && !b.lpFired) {  // GPIO20 短按：发 ESC
-          Keyboard.press(KEY_ESC);
-          delay(15);
-          Keyboard.releaseAll();
-        }
         rgbStartFade(rgbColor);  // 松开：从当前颜色开始淡出
       }
     }
@@ -298,12 +297,6 @@ void loop() {
         now - b.pressAt > LP_SELECT_MS) {
       b.lpFired = true;
       sendFunc(FN_SELECT_ALL);
-    }
-    // GPIO20 长按 3s：Ctrl+A 截屏（短按则松开时发 ESC）
-    if (b.down && b.pin == 20 && !b.lpFired &&
-        now - b.pressAt > LP_SCREENSHOT_MS) {
-      b.lpFired = true;
-      sendFunc(FN_SELECT_ALL);  // 发 Ctrl+A 并把灯转品红
     }
     // 退格长按连续删除
     if (b.down && b.fn == FN_BACKSPACE &&

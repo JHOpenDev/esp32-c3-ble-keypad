@@ -3,7 +3,7 @@
 [中文](README.md) | **English**
 
 Turn an ESP32-C3 dev board plus a few tactile buttons into a Bluetooth (BLE HID) keypad for macOS:
-**Enter, Backspace (hold to repeat), Copy ⌘C, Paste ⌘V, Space, Ctrl+A**, plus a **one-key display input switch**
+**Enter, Backspace (hold to repeat), Copy ⌘C, Paste ⌘V, Space, Ctrl+A, ESC**, plus a **one-key display input switch**
 and a **WS2812 status LED** (per-key colors). Pair once; it reconnects automatically after power cycles.
 
 > This repo is distilled from a real build. It includes the fix for the classic
@@ -20,10 +20,10 @@ Each button goes between a GPIO and GND. The firmware uses internal pull-ups, **
 | 3 | GPIO6 | Copy ⌘C | **Hold = Ctrl+A** (screenshot shortcut, 350 ms) |
 | 4 | GPIO7 | Paste ⌘V | |
 | 5 | GPIO3 | Space | |
-| 6 | GPIO20 | Short press = **ESC** / hold 3 s = **Ctrl+A** (screenshot) | LED is amber while held, turns magenta at 3 s when the screenshot fires. Note: on Mac, select-all is ⌘A; Ctrl+A is a custom shortcut here |
-| 7 | GPIO10 | Display switch (F13) | Sends an F13 keycode; Hammerspoon on the Mac relays it to switch the monitor input. See [The switch key](#the-switch-key-one-key-display-input-switching) |
+| 6 | GPIO20 | **Ctrl+A** (screenshot) | Single press fires immediately. Note: on Mac, select-all is ⌘A; Ctrl+A is a custom shortcut here |
+| 7 | GPIO1 | **ESC** | This pin was reserved for battery sensing; now used as a key |
+| 8 | GPIO10 | Display switch (F13) | Sends an F13 keycode; Hammerspoon on the Mac relays it to switch the monitor input. See [The switch key](#the-switch-key-one-key-display-input-switching) |
 | — | GPIO0 | WS2812 status LED | See [WS2812 status LED](#ws2812-status-led) |
-| — | GPIO1 | (reserved) | Future battery voltage divider (ADC1) |
 | — | GPIO8 | Onboard LED | Active low: **solid = BLE connected**, blinks on each keypress |
 
 25 ms debounce; keypresses are ignored while BLE is disconnected.
@@ -79,6 +79,7 @@ Global brightness cap `RGB_MAX = 10` (0–255) — one constant scales every eff
 | Copy ⌘C | Blue |
 | Paste ⌘V | Yellow |
 | Ctrl+A | Magenta |
+| ESC | Amber |
 | Display switch | Cyan (on press) → purple (on secondary display) / cyan (back on primary) |
 
 **Idle breathing:**
@@ -98,8 +99,8 @@ char to the board's USB serial (`M` = primary / `S` = secondary). When the board
 elsewhere and no serial is available, it degrades to "cyan on press".
 
 > Low-battery red and charging amber effects need a battery and charge-sensing circuit, which this
-> board (SuperMini-class) doesn't have — not implemented yet. GPIO1 is reserved for the future
-> battery divider (ADC1).
+> board (SuperMini-class) doesn't have — not implemented yet. The battery-sensing pin was reserved
+> on GPIO1, now used for ESC; the pinout will be revisited when the battery mod lands.
 
 ## Why BLE instead of USB?
 
