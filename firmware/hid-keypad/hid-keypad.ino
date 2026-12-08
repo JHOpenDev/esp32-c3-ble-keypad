@@ -45,6 +45,7 @@
 
 #include <BleKeyboard.h>
 #include <Adafruit_NeoPixel.h>
+#include <esp_sleep.h>
 
 // Arduino 预处理器会把自动生成的函数原型插到文件头部，
 // 枚举必须放在所有函数之前，否则 sendFunc(Func) 找不到类型
@@ -57,7 +58,7 @@ const int LED_PIN = 8;  // 板载 LED，低电平点亮（保留：常亮=已连
 // ---- WS2812 ----
 const int    RGB_PIN   = 0;
 const int    RGB_COUNT = 1;
-const uint8_t RGB_MAX  = 10;  // 全局亮度上限（0~255）：WS2812 很亮，呼吸/淡出的峰值都压到这里
+const uint8_t RGB_MAX  = 5;   // 全局亮度上限（0~255）：WS2812 很亮，呼吸/淡出的峰值都压到这里
 
 Adafruit_NeoPixel rgb(RGB_COUNT, RGB_PIN, NEO_GRB + NEO_KHZ800);
 
@@ -172,6 +173,27 @@ const uint32_t REPEAT_DELAY_MS = 350; // 退格长按：首次连发延迟
 const uint32_t REPEAT_RATE_MS  = 60;  // 退格连发间隔
 const uint32_t LP_SELECT_MS    = 350;  // 复制键长按：触发 Ctrl+A
 
+// 自动睡眠：无按键活动超过此时长即进入深度睡眠（编译期可用 -DSLEEP_AFTER_MS=... 覆盖做测试）
+#ifndef SLEEP_AFTER_MS
+#define SLEEP_AFTER_MS (30UL * 60UL * 1000UL)  // 默认 30 分钟无按键入睡
+#endif
+// 唤醒：C3 无 ext0，用 ext1 + ANY_LOW——回车(4)/空格(3)/退格(5) 任一拉低即唤醒
+// （深度睡眠仅 GPIO0~5 支持 RTC 唤醒，切屏(10)/Ctrl+A(20)/ESC(1) 唤不醒）
+const uint64_t WAKE_MASK = (1ULL << 3) | (1ULL << 4) | (1ULL << 5);
+uint32_t lastActivityAt = 0;
+
+// 关灯进深度睡眠；唤醒 = 复位重启，BLE 自动回连（bond 在 NVS）
+void goSleep() {
+  rgbOff();
+  digitalWrite(LED_PIN, HIGH);  // 板载 LED 灭
+  Serial.println("idle -> deep sleep; press Enter/Space/Backspace to wake");
+  Serial.flush();
+  delay(50);
+  // C3 无 ext0/ext1，用其专用 deep sleep GPIO 唤醒：回车(4)/空格(3)/退格(5) 任一拉低即唤醒
+  esp_deep_sleep_enable_gpio_wakeup(WAKE_MASK, ESP_GPIO_WAKEUP_GPIO_LOW);
+  esp_deep_sleep_start();
+}
+
 void sendFunc(Func f) {
   if (!Keyboard.isConnected()) return;  // 未连接时忽略
   switch (f) {
@@ -241,7 +263,8 @@ void setup() {
   rgb.begin();
   rgbOff();  // 清掉上电瞬间数据线悬空可能产生的杂色
   Keyboard.begin();
-  Serial.println("BLE keypad ready: GPIO4=Enter GPIO5=Backspace GPIO6=Cmd+C(长按Ctrl+A) GPIO7=Cmd+V GPIO3=Space GPIO20=Ctrl+A GPIO1=ESC GPIO10=F13切屏 GPIO0=WS2812");
+  lastActivityAt = millis();
+  Serial.println("BLE keypad ready: GPIO4=Enter(唤醒键) GPIO5=Backspace GPIO6=Cmd+C(长按Ctrl+A) GPIO7=Cmd+V GPIO3=Space(唤醒键) GPIO20=Ctrl+A GPIO1=ESC GPIO10=F13切屏 GPIO0=WS2812");
 }
 
 void loop() {
@@ -283,6 +306,7 @@ void loop() {
     // 电平稳定超过去抖窗口才承认状态变化
     if (now - b.lastRaw > DEBOUNCE_MS && raw != b.down) {
       b.down = raw;
+      lastActivityAt = now;  // 任何物理按键活动（不论 BLE 是否连接）都刷新睡眠计时
       if (b.down) {  // 刚按下：立即触发
         b.pressAt = now;
         b.lastRep = now;
@@ -307,5 +331,6 @@ void loop() {
     }
   }
   rgbUpdate(now);
+  if (now - lastActivityAt >= SLEEP_AFTER_MS) goSleep();
   delay(2);
 }

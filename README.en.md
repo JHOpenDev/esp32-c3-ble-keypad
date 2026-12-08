@@ -67,7 +67,7 @@ Button → BLE F13 → Hammerspoon → switch-display.sh → m1ddc switches the 
 ## WS2812 status LED
 
 One WS2812 on GPIO0 (VCC → 5V/3V3, GND → GND, DIN → GPIO0). All effects are non-blocking.
-Global brightness cap `RGB_MAX = 10` (0–255) — one constant scales every effect.
+Global brightness cap `RGB_MAX = 5` (0–255) — one constant scales every effect.
 
 **Key colors: solid while held, 1.2 s fade on release** —
 
@@ -101,6 +101,19 @@ elsewhere and no serial is available, it degrades to "cyan on press".
 > Low-battery red and charging amber effects need a battery and charge-sensing circuit, which this
 > board (SuperMini-class) doesn't have — not implemented yet. The battery-sensing pin was reserved
 > on GPIO1, now used for ESC; the pinout will be revisited when the battery mod lands.
+
+## Auto sleep (power saving)
+
+**After 30 minutes without any keypress, the board enters deep sleep**: WS2812 and onboard LED off,
+BLE disconnected, USB serial gone — power draw drops to microamps (no more dead battery overnight).
+
+**Wake up by pressing Enter / Space / Backspace** — the board reboots and BLE reconnects automatically
+within seconds, lighting resumes.
+
+> Hardware limit: on ESP32-C3 only GPIO0–5 can wake from deep sleep, so the wake keys are Enter(4),
+> Space(3) and Backspace(5). **The switch key(10), Ctrl+A(20) and ESC(1) cannot wake the board** —
+> press Enter first, then use it as usual. A keypress that lands while BLE is still reconnecting is
+> ignored; just press again.
 
 ## Why BLE instead of USB?
 
